@@ -355,6 +355,46 @@ BOOST_AUTO_TEST_CASE(testBlackCalculatorNumericalDerivatives) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(testBlackCalculatorVolgaWithNonUnitMaturity) {
+    BOOST_TEST_MESSAGE("Testing BlackCalculator Volga against bumped annualized volatility...");
+
+    const Real strike = 96.0;
+    const Real forward = 100.0;
+    const DiscountFactor discount = 0.97;
+    const Volatility volatility = 0.25;
+    const Volatility bump = 1.0e-5;
+    const Time maturities[] = {0.25, 1.0, 2.25};
+    const Option::Type optionTypes[] = {Option::Call, Option::Put};
+
+    for (const auto type : optionTypes) {
+        const ext::shared_ptr<StrikedTypePayoff> payoffs[] = {
+            ext::make_shared<PlainVanillaPayoff>(type, strike),
+            ext::make_shared<CashOrNothingPayoff>(type, strike, 10.0),
+            ext::make_shared<AssetOrNothingPayoff>(type, strike),
+            ext::make_shared<GapPayoff>(type, strike, 92.0)
+        };
+        for (const auto& payoff : payoffs) {
+            for (const Time maturity : maturities) {
+                BOOST_TEST_CONTEXT(payoff->name() << ", type " << type << ", T=" << maturity) {
+                    const Real sqrtT = std::sqrt(maturity);
+                    const BlackCalculator calc(payoff, forward, volatility * sqrtT, discount);
+                    const BlackCalculator up(payoff, forward, (volatility + bump) * sqrtT,
+                                             discount);
+                    const BlackCalculator down(payoff, forward, (volatility - bump) * sqrtT,
+                                               discount);
+                    const Real expected = (up.vega(maturity) - down.vega(maturity)) / (2.0 * bump);
+                    QL_CHECK_CLOSE_FRACTION(calc.volga(maturity), expected, 1.0e-6);
+                }
+            }
+        }
+    }
+
+    const BlackCalculator zeroStrike(Option::Call, 0.0, forward, volatility, discount);
+    QL_CHECK_SMALL(zeroStrike.volga(1.0), 1.0e-12);
+    const BlackCalculator expired(Option::Call, strike, forward, 0.0, discount);
+    QL_CHECK_SMALL(expired.volga(0.0), 1.0e-12);
+}
+
 BOOST_AUTO_TEST_CASE(testBlackCalculatorZeroVolatilityGreeks) {
     BOOST_TEST_MESSAGE("Testing BlackCalculator Greeks with zero volatility...");
 

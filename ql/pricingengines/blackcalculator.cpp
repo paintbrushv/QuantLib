@@ -511,14 +511,19 @@ namespace QuantLib {
     Real BlackCalculator::volga(Time maturity) const {
         QL_REQUIRE(maturity >= 0.0, "negative maturity not allowed");
 
-        if (stdDev_ <= QL_EPSILON) {
+        if (stdDev_ <= QL_EPSILON || close(strike_, 0.0) || maturity == 0.0) {
             return 0.0;
         }
 
-        // Calculate Vega
-        Real vega = this->vega(maturity);
+        // Differentiate the payoff-weighted normal terms twice in s = sigma * sqrt(T).
+        // The derivatives of d1 and d2 in s are -d2/s and -d1/s, respectively.
+        const Real dd1 = -d2_ / stdDev_;
+        const Real dd2 = -d1_ / stdDev_;
+        const Real d2d = (d1_ + d2_) / variance_;
+        const Real d2Alpha = DalphaDd1_ * (d2d - d1_ * dd1 * dd1);
+        const Real d2Beta = DbetaDd2_ * (d2d - d2_ * dd2 * dd2);
 
-        // Volga = Vega * d1 * d2 / stdDev_
-        return vega * d1_ * d2_ / stdDev_;
+        // Convert the second derivative in standard deviation to annualized volatility.
+        return maturity * discount_ * (forward_ * d2Alpha + x_ * d2Beta);
     }
 }
